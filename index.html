@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Planet Sound Flip Cards</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Comic Sans MS", "Chalkboard SE", Fredoka, sans-serif;
+    background: #FFF8F0; color: #2C1810;
+    min-height: 100dvh; display: flex; flex-direction: column; align-items: center;
+    padding: 12px 16px 20px; touch-action: manipulation;
+  }
+  h1 { font-size: 1.45rem; margin: 6px 0 10px; text-align: center; }
+  .stage { perspective: 1200px; width: min(92vw, 520px); aspect-ratio: 16 / 9; }
+  .card {
+    width: 100%; height: 100%; position: relative;
+    transform-style: preserve-3d;
+    transition: transform .45s cubic-bezier(.4,.2,.2,1);
+  }
+  .card.flipping { transform: rotateY(90deg); }
+  .face {
+    position: absolute; inset: 0;
+    border-radius: 28px; border: 6px solid #5C3A21; background: #fff;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 16px; box-shadow: 0 12px 28px rgba(0,0,0,.18); overflow: hidden;
+  }
+  .letter { font-size: clamp(5rem, 22vw, 8rem); font-weight: 900; color: #2C1810; line-height: 1; }
+  .word { font-size: clamp(2.4rem, 8vw, 3.6rem); font-weight: 900; }
+  .word .r { color: #E53935; }
+  .pic {
+    width: min(42vw, 200px); height: min(42vw, 200px);
+    object-fit: contain; border-radius: 16px; margin-bottom: 8px;
+    display: none;
+  }
+  .pic.on { display: block; }
+  .row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
+  button {
+    min-height: 56px; min-width: 56px; font-size: 1.25rem; font-weight: 800;
+    border: none; border-radius: 999px; padding: 10px 18px; cursor: pointer; font-family: inherit;
+  }
+  .nav { background: #5C3A21; color: #fff; }
+  .flip-btn { background: #2A9D8F; color: #fff; min-width: 88px; font-size: 1.6rem; }
+  .speak-btn { background: #1565C0; color: #fff; }
+  .count { margin-top: 8px; font-weight: 700; color: #7A6458; }
+  .credit { margin-top: 12px; font-size: .75rem; font-weight: 600; color: #A89080; }
+  .sfx-bar {
+    background: #fff; border: 4px solid #5C3A21; border-radius: 18px;
+    padding: 6px; margin-bottom: 10px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+  }
+  .gear-btn { background: #5C3A21; color: #fff; min-width: 56px; }
+  .toggle { background: #E8D5C4; color: #2C1810; display: none; }
+  .sfx-bar.open .toggle { display: inline-flex; }
+  .toggle.on { background: #2A9D8F; color: #fff; }
+</style>
+</head>
+<body>
+  <h1>Planet Sound Flip Cards</h1>
+  <div class="sfx-bar" id="bar">
+    <button class="gear-btn" id="gear" type="button">⚙️</button>
+    <button class="toggle" id="readBtn" type="button">Read aloud</button>
+    <button class="toggle" id="picBtn" type="button">Picture mode</button>
+    <button class="toggle" id="resetBtn" type="button">Reset</button>
+  </div>
+  <div class="stage">
+    <div class="card" id="card">
+      <div class="face" id="face"></div>
+    </div>
+  </div>
+  <div class="row">
+    <button class="nav" id="prev" type="button">Prev</button>
+    <button class="flip-btn" id="flip" type="button">↔️</button>
+    <button class="nav" id="next" type="button">Next</button>
+  </div>
+  <button class="speak-btn" id="speak" type="button" hidden>🔊</button>
+  <p class="count" id="count"></p>
+  <p class="credit">Designed by Bernice Lam</p>
+<script>
+const CARDS = [
+  { L: "s", word: "sun", rest: "un", pic: "cards/sun.png" },
+  { L: "a", word: "astronaut", rest: "stronaut", pic: "cards/astronaut.png" },
+  { L: "t", word: "toy", rest: "oy", pic: "cards/toy.png" },
+  { L: "p", word: "popcorn", rest: "opcorn", pic: "cards/pop.png" },
+  { L: "i", word: "in", rest: "n", pic: "cards/in.png" },
+  { L: "n", word: "night", rest: "ight", pic: "cards/night.png" },
+  { L: "m", word: "moon", rest: "oon", pic: "cards/moon.png" },
+  { L: "d", word: "dark", rest: "ark", pic: "cards/dark.png" }
+];
+
+let i = 0, side = "letter"; // letter | word
+let readOn = false, picOn = false;
+const cardEl = document.getElementById("card");
+const face = document.getElementById("face");
+
+document.getElementById("gear").onclick = () => document.getElementById("bar").classList.toggle("open");
+document.getElementById("readBtn").onclick = () => {
+  readOn = !readOn;
+  document.getElementById("readBtn").classList.toggle("on", readOn);
+  document.getElementById("speak").hidden = !readOn;
+  if (readOn) speakNow();
+};
+document.getElementById("picBtn").onclick = () => {
+  picOn = !picOn;
+  document.getElementById("picBtn").classList.toggle("on", picOn);
+  render();
+};
+document.getElementById("resetBtn").onclick = () => {
+  i = 0; side = "letter"; readOn = false; picOn = false;
+  document.getElementById("readBtn").classList.remove("on");
+  document.getElementById("picBtn").classList.remove("on");
+  document.getElementById("speak").hidden = true;
+  document.getElementById("bar").classList.remove("open");
+  render(true);
+};
+
+function wait(ms) {
+  return new Promise(r => setTimeout(r, ms));
+}
+
+function playSound(L, maxMs) {
+  return new Promise(res => {
+    const a = new Audio("audio/" + L + ".mp3");
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      try { a.pause(); a.currentTime = 0; } catch (e) {}
+      res();
+    };
+    a.onended = finish;
+    a.onerror = finish;
+    a.play().then(() => setTimeout(finish, maxMs || 720)).catch(finish);
+  });
+}
+
+function speakWord(w) {
+  return new Promise(res => {
+    const u = new SpeechSynthesisUtterance(w);
+    u.lang = "en-GB";
+    u.rate = 0.95;
+    const vs = speechSynthesis.getVoices();
+    const v = vs.find(x => /en-GB|UK|Daniel|Kate|Serena|British/i.test(x.lang + x.name));
+    if (v) u.voice = v;
+    u.onend = res;
+    u.onerror = res;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  });
+}
+
+async function speakNow() {
+  if (!readOn) return;
+  const c = CARDS[i];
+  speechSynthesis.cancel();
+  if (side === "letter") {
+    await playSound(c.L, 700);
+  } else {
+    await playSound(c.L, 650);
+    await wait(70);
+    await playSound(c.L, 650);
+    await wait(70);
+    await speakWord(c.word);
+  }
+}
+
+function render(skipSpeak) {
+  const c = CARDS[i];
+  if (side === "letter") {
+    face.innerHTML = '<div class="letter">' + c.L + "</div>";
+  } else {
+    const img = picOn ? '<img class="pic on" alt="" src="' + c.pic + '">' : "";
+    face.innerHTML = img + '<div class="word"><span class="r">' + c.L + "</span>" + c.rest + "</div>";
+  }
+  document.getElementById("count").textContent = (i + 1) + " / " + CARDS.length + " · " + (side === "letter" ? "letter" : "word");
+  if (!skipSpeak && readOn) speakNow();
+}
+
+function flipSame() {
+  cardEl.classList.add("flipping");
+  setTimeout(() => {
+    side = side === "letter" ? "word" : "letter";
+    render();
+    cardEl.classList.remove("flipping");
+  }, 220);
+}
+
+function go(d) {
+  cardEl.classList.add("flipping");
+  setTimeout(() => {
+    i = (i + d + CARDS.length) % CARDS.length;
+    side = "letter";
+    render();
+    cardEl.classList.remove("flipping");
+  }, 220);
+}
+
+document.getElementById("flip").onclick = flipSame;
+document.getElementById("prev").onclick = () => go(-1);
+document.getElementById("next").onclick = () => go(1);
+document.getElementById("speak").onclick = speakNow;
+render(true);
+</script>
+</body>
+</html>
